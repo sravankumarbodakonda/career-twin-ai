@@ -1,0 +1,14 @@
+AI Engineer - Beacon Analytics
+
+We are hiring an AI Engineer to help build our next generation of LLM-powered products.
+
+Requirements:
+Experience with Python and building production data pipelines.
+Hands-on experience building RAG pipelines with a vector database.
+Familiarity with LangChain or a similar LLM orchestration framework.
+Experience with REST API design and backend service integration.
+Comfortable working with Docker for local development and deployment.
+Experience with PostgreSQL or another relational database is a plus.
+
+About us:
+Beacon Analytics builds AI-assisted analytics tools for mid-market retailers.

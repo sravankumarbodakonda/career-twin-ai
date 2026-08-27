@@ -1,0 +1,38 @@
+name: core-api CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "core-api/**"
+      - ".github/workflows/core-api-ci.yml"
+  pull_request:
+    paths:
+      - "core-api/**"
+      - ".github/workflows/core-api-ci.yml"
+
+defaults:
+  run:
+    working-directory: core-api
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: maven
+
+      # `verify` runs the full lifecycle: compile, unit tests (Surefire), then
+      # integration tests (Failsafe) against real PostgreSQL + pgvector via
+      # Testcontainers — GitHub-hosted runners have Docker pre-installed.
+      - name: Build and test
+        run: mvn -B verify
+
+      - name: Build Docker image
+        run: docker build -t career-twin-core-api:ci .

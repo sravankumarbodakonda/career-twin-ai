@@ -1,0 +1,41 @@
+name: ai-service CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "ai-service/**"
+      - ".github/workflows/ai-service-ci.yml"
+  pull_request:
+    paths:
+      - "ai-service/**"
+      - ".github/workflows/ai-service-ci.yml"
+
+defaults:
+  run:
+    working-directory: ai-service
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: ai-service/requirements-dev.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements-dev.txt
+
+      # conftest.py mocks the embedding model for every test, so this suite never
+      # downloads sentence-transformers weights and never calls the real GitHub or
+      # Anthropic APIs — fully hermetic and fast in CI.
+      - name: Run tests
+        run: pytest -v
+
+      - name: Build Docker image
+        run: docker build -t career-twin-ai-service:ci .

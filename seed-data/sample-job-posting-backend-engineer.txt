@@ -1,0 +1,15 @@
+Backend Engineer - Acme Payments
+
+We are looking for a Backend Engineer to join our platform team.
+
+Requirements:
+Must have 3+ years of experience with Java and Spring Boot.
+Strong understanding of PostgreSQL and relational database design.
+Experience building and maintaining REST APIs in production.
+Familiarity with Docker and container-based deployment.
+Comfortable working in an on-call rotation for a production service.
+AWS certification is a plus.
+Experience with Kubernetes is a plus.
+
+About us:
+Acme Payments builds infrastructure for small business payments processing.

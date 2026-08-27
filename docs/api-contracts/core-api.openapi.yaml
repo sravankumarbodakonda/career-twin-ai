@@ -1,0 +1,480 @@
+openapi: 3.0.3
+info:
+  title: career-twin-ai core-api
+  description: >
+    Public REST API for career-twin-ai. Owns authentication, the Career Evidence Graph,
+    job match scoring orchestration, resume version management, the application approval
+    queue, and the audit log. Internally delegates parsing/scoring/drafting to the
+    ai-service over a private network call (see ai-service.openapi.yaml) — the frontend
+    never calls ai-service directly.
+  version: "0.1.0"
+servers:
+  - url: http://localhost:8080
+    description: Local development
+
+security:
+  - bearerAuth: []
+
+paths:
+  /api/auth/register:
+    post:
+      operationId: registerUser
+      summary: Register a new user
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterRequest' }
+      responses:
+        '201':
+          description: User created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '409':
+          description: Email already registered
+
+  /api/auth/login:
+    post:
+      operationId: loginUser
+      summary: Authenticate and obtain a JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginRequest' }
+      responses:
+        '200':
+          description: Authenticated
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuthResponse' }
+        '401':
+          description: Invalid credentials
+
+  /api/evidence/resume:
+    post:
+      operationId: uploadResumeEvidence
+      summary: Upload a resume file; ai-service extracts claims into the evidence graph
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Evidence source created with extracted evidence items
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvidenceSource' }
+
+  /api/evidence/github:
+    post:
+      operationId: ingestGithubEvidence
+      summary: Ingest a public GitHub repository as evidence
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repoUrl]
+              properties:
+                repoUrl: { type: string, example: "https://github.com/octocat/Hello-World" }
+      responses:
+        '201':
+          description: Evidence source created with extracted evidence items
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvidenceSource' }
+
+  /api/evidence/certificate:
+    post:
+      operationId: uploadCertificateEvidence
+      summary: Upload a certificate file (image or PDF) as evidence
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '201':
+          description: Evidence source created with extracted evidence items
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvidenceSource' }
+
+  /api/evidence:
+    get:
+      operationId: getEvidenceGraph
+      summary: Get the current user's full Career Evidence Graph
+      responses:
+        '200':
+          description: List of evidence items grouped by source
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/EvidenceItem' }
+
+  /api/evidence/{id}:
+    patch:
+      operationId: updateEvidenceItem
+      summary: Mark an evidence item verified, or edit its claim text
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EvidenceItemUpdate' }
+      responses:
+        '200':
+          description: Updated evidence item
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvidenceItem' }
+
+  /api/jobs:
+    post:
+      operationId: createTargetJob
+      summary: Save a target job description
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateJobRequest' }
+      responses:
+        '201':
+          description: Target job saved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/TargetJob' }
+    get:
+      operationId: listTargetJobs
+      summary: List the current user's saved target jobs
+      responses:
+        '200':
+          description: List of target jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/TargetJob' }
+
+  /api/jobs/{id}/score:
+    get:
+      operationId: getJobMatchScore
+      summary: Get (or compute, if absent) the current match score for a saved job
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Match score with evidence-linked breakdown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JobMatchScore' }
+
+  /api/jobs/{id}/counterfactual:
+    post:
+      operationId: runCounterfactual
+      summary: Simulate match score impact of hypothetical evidence, without persisting it as real evidence
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CounterfactualRequest' }
+      responses:
+        '200':
+          description: Simulated score compared against the current real score
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CounterfactualResult' }
+
+  /api/resumes/{jobId}/generate:
+    post:
+      operationId: generateResumeVersion
+      summary: Draft a new evidence-constrained, ATS-tailored resume version for a job
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '201':
+          description: New resume version created
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ResumeVersion' }
+
+  /api/resumes/{jobId}/versions:
+    get:
+      operationId: listResumeVersions
+      summary: List all resume versions generated for a job
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: List of resume versions, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ResumeVersion' }
+
+  /api/applications:
+    post:
+      operationId: createApplicationPackage
+      summary: Queue a resume version + job as a pending application package for human approval
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CreateApplicationPackageRequest' }
+      responses:
+        '201':
+          description: Application package queued
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationPackage' }
+    get:
+      operationId: listApplicationPackages
+      summary: List the current user's application packages
+      responses:
+        '200':
+          description: List of application packages
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ApplicationPackage' }
+
+  /api/applications/{id}/approve:
+    post:
+      operationId: approveApplicationPackage
+      summary: Human approval of a pending application package (does not submit anywhere externally)
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Application package approved
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationPackage' }
+
+  /api/applications/{id}/reject:
+    post:
+      operationId: rejectApplicationPackage
+      summary: Human rejection of a pending application package
+      parameters:
+        - $ref: '#/components/parameters/IdParam'
+      responses:
+        '200':
+          description: Application package rejected
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ApplicationPackage' }
+
+  /api/audit-log:
+    get:
+      operationId: getAuditLog
+      summary: Get the current user's audit trail, newest first
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, default: 50 }
+      responses:
+        '200':
+          description: Paginated audit log entries
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/AuditLogEntry' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdParam:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+
+  schemas:
+    RegisterRequest:
+      type: object
+      required: [email, password, displayName]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+        displayName: { type: string }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+
+    AuthResponse:
+      type: object
+      properties:
+        token: { type: string }
+        expiresAt: { type: string, format: date-time }
+        user: { $ref: '#/components/schemas/UserSummary' }
+
+    UserSummary:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        email: { type: string }
+        displayName: { type: string }
+
+    EvidenceSource:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        sourceType: { type: string, enum: [resume, github_repo, certificate, user_statement] }
+        originalFilename: { type: string, nullable: true }
+        sourceUrl: { type: string, nullable: true }
+        ingestedAt: { type: string, format: date-time }
+        evidenceItems:
+          type: array
+          items: { $ref: '#/components/schemas/EvidenceItem' }
+
+    EvidenceItem:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        evidenceSourceId: { type: string, format: uuid }
+        claimText: { type: string }
+        category: { type: string, enum: [skill, project, experience, certification] }
+        verified: { type: boolean }
+        createdAt: { type: string, format: date-time }
+
+    EvidenceItemUpdate:
+      type: object
+      properties:
+        verified: { type: boolean }
+        claimText: { type: string }
+
+    CreateJobRequest:
+      type: object
+      required: [title, rawDescription]
+      properties:
+        title: { type: string }
+        company: { type: string, nullable: true }
+        rawDescription: { type: string }
+
+    TargetJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        title: { type: string }
+        company: { type: string, nullable: true }
+        rawDescription: { type: string }
+        parsedRequirements:
+          type: array
+          items: { type: string }
+        createdAt: { type: string, format: date-time }
+
+    JobMatchScore:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        targetJobId: { type: string, format: uuid }
+        overallScore: { type: number, format: float, example: 72.5 }
+        breakdown:
+          type: array
+          items: { $ref: '#/components/schemas/RequirementMatch' }
+        computedAt: { type: string, format: date-time }
+
+    RequirementMatch:
+      type: object
+      properties:
+        requirement: { type: string }
+        matched: { type: boolean }
+        matchedEvidenceItemIds:
+          type: array
+          items: { type: string, format: uuid }
+        similarity: { type: number, format: float }
+
+    CounterfactualRequest:
+      type: object
+      required: [hypotheticalClaims]
+      properties:
+        hypotheticalClaims:
+          type: array
+          items:
+            type: object
+            properties:
+              claimText: { type: string }
+              category: { type: string, enum: [skill, project, experience, certification] }
+
+    CounterfactualResult:
+      type: object
+      properties:
+        currentScore: { $ref: '#/components/schemas/JobMatchScore' }
+        simulatedScore: { $ref: '#/components/schemas/JobMatchScore' }
+        scoreDelta: { type: number, format: float }
+
+    ResumeVersion:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        targetJobId: { type: string, format: uuid }
+        versionNumber: { type: integer }
+        generationMode: { type: string, enum: [llm, template] }
+        content: { type: object }
+        createdAt: { type: string, format: date-time }
+
+    CreateApplicationPackageRequest:
+      type: object
+      required: [targetJobId, resumeVersionId]
+      properties:
+        targetJobId: { type: string, format: uuid }
+        resumeVersionId: { type: string, format: uuid }
+
+    ApplicationPackage:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        targetJobId: { type: string, format: uuid }
+        resumeVersionId: { type: string, format: uuid }
+        status: { type: string, enum: [pending_approval, approved, rejected] }
+        reviewedBy: { type: string, format: uuid, nullable: true }
+        reviewedAt: { type: string, format: date-time, nullable: true }
+        createdAt: { type: string, format: date-time }
+
+    AuditLogEntry:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        actor: { type: string, enum: [user, agent] }
+        actionType: { type: string }
+        entityType: { type: string }
+        entityId: { type: string, format: uuid, nullable: true }
+        details: { type: object, nullable: true }
+        createdAt: { type: string, format: date-time }

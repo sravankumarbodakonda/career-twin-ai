@@ -1,0 +1,24 @@
+Jordan Rivera
+Software Engineer
+
+Skills
+Proficient in Java, Spring Boot, and REST API design.
+Experienced with PostgreSQL and relational schema design.
+Comfortable with Python for scripting and data processing.
+Familiar with Docker and containerized deployment workflows.
+Working knowledge of React and modern frontend development.
+
+Projects
+Built a REST API with Spring Boot and JWT authentication for a personal finance tracker.
+Developed a Python data pipeline that processes CSV exports into a PostgreSQL warehouse.
+Created a Docker Compose setup to run a multi-service application locally.
+Implemented a React dashboard that visualizes API usage metrics.
+
+Experience
+Worked as a backend engineer maintaining a Java Spring Boot monolith for three years.
+Responsible for on-call rotation and incident response for a production payments service.
+Led the migration of a legacy SOAP API to a REST-based architecture.
+
+Certifications
+AWS Certified Solutions Architect Associate.
+Certified Scrum Master.

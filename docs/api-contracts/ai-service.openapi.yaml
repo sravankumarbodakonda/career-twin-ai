@@ -1,0 +1,266 @@
+openapi: 3.0.3
+info:
+  title: career-twin-ai ai-service (internal)
+  description: >
+    Internal REST API for career-twin-ai's AI/agent capabilities: evidence parsing,
+    embedding-based job match scoring, counterfactual scoring, and evidence-constrained
+    resume drafting. Called only by core-api over the private Docker network — never
+    exposed to the public internet or called directly by the frontend. Every request
+    must carry the shared internal-service token issued via the INTERNAL_SERVICE_TOKEN
+    environment variable.
+  version: "0.1.0"
+servers:
+  - url: http://ai-service:8000
+    description: Docker Compose internal network
+
+security:
+  - internalToken: []
+
+paths:
+  /internal/parse/resume:
+    post:
+      operationId: parseResume
+      summary: Extract evidence claims from raw resume text
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rawText]
+              properties:
+                rawText: { type: string }
+      responses:
+        '200':
+          description: Extracted claims, each with a category and embedding
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ExtractedClaim' }
+
+  /internal/parse/github:
+    post:
+      operationId: parseGithubRepo
+      summary: Extract evidence claims from a public GitHub repository (metadata, README, languages)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [repoUrl]
+              properties:
+                repoUrl: { type: string }
+      responses:
+        '200':
+          description: Extracted claims and the raw text used to derive them
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  rawText: { type: string }
+                  claims:
+                    type: array
+                    items: { $ref: '#/components/schemas/ExtractedClaim' }
+        '422':
+          description: Repository not found, private, or GitHub API rate-limited
+
+  /internal/parse/certificate:
+    post:
+      operationId: parseCertificate
+      summary: Extract evidence claims from certificate text (already OCR'd/extracted upstream, or plain text)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rawText]
+              properties:
+                rawText: { type: string }
+      responses:
+        '200':
+          description: Extracted claims
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ExtractedClaim' }
+
+  /internal/parse/job-description:
+    post:
+      operationId: parseJobDescription
+      summary: Extract discrete requirements from a raw job description, plus a whole-description embedding
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [rawDescription]
+              properties:
+                rawDescription: { type: string }
+      responses:
+        '200':
+          description: Parsed requirements and embedding
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  parsedRequirements:
+                    type: array
+                    items: { type: string }
+                  embedding:
+                    type: array
+                    items: { type: number, format: float }
+                    minItems: 384
+                    maxItems: 384
+
+  /internal/score/match:
+    post:
+      operationId: scoreMatch
+      summary: Compute a job match score from evidence items and parsed job requirements
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScoreMatchRequest' }
+      responses:
+        '200':
+          description: Overall score and per-requirement breakdown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScoreMatchResponse' }
+
+  /internal/score/counterfactual:
+    post:
+      operationId: scoreCounterfactual
+      summary: Compute a hypothetical score by adding hypothetical claims to the real evidence set, without persisting them
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ScoreCounterfactualRequest' }
+      responses:
+        '200':
+          description: Simulated score and per-requirement breakdown
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ScoreMatchResponse' }
+
+  /internal/resumes/draft:
+    post:
+      operationId: draftResume
+      summary: >
+        Draft an ATS-tailored resume using only the provided evidence items. Uses the
+        Claude API for phrasing if ANTHROPIC_API_KEY is configured server-side, otherwise
+        falls back to deterministic template composition. Cannot introduce any claim not
+        present in the supplied evidence items.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DraftResumeRequest' }
+      responses:
+        '200':
+          description: Drafted resume content and the generation mode actually used
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DraftResumeResponse' }
+
+components:
+  securitySchemes:
+    internalToken:
+      type: apiKey
+      in: header
+      name: X-Internal-Service-Token
+
+  schemas:
+    ExtractedClaim:
+      type: object
+      properties:
+        claimText: { type: string }
+        category: { type: string, enum: [skill, project, experience, certification] }
+        embedding:
+          type: array
+          items: { type: number, format: float }
+          minItems: 384
+          maxItems: 384
+
+    EvidenceItemInput:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        claimText: { type: string }
+        category: { type: string, enum: [skill, project, experience, certification] }
+        embedding:
+          type: array
+          items: { type: number, format: float }
+
+    ScoreMatchRequest:
+      type: object
+      required: [evidenceItems, parsedRequirements]
+      properties:
+        evidenceItems:
+          type: array
+          items: { $ref: '#/components/schemas/EvidenceItemInput' }
+        parsedRequirements:
+          type: array
+          items: { type: string }
+
+    ScoreCounterfactualRequest:
+      allOf:
+        - $ref: '#/components/schemas/ScoreMatchRequest'
+        - type: object
+          required: [hypotheticalClaims]
+          properties:
+            hypotheticalClaims:
+              type: array
+              items:
+                type: object
+                properties:
+                  claimText: { type: string }
+                  category: { type: string, enum: [skill, project, experience, certification] }
+
+    ScoreMatchResponse:
+      type: object
+      properties:
+        overallScore: { type: number, format: float }
+        breakdown:
+          type: array
+          items:
+            type: object
+            properties:
+              requirement: { type: string }
+              matched: { type: boolean }
+              matchedEvidenceItemIds:
+                type: array
+                items: { type: string, format: uuid }
+              similarity: { type: number, format: float }
+
+    DraftResumeRequest:
+      type: object
+      required: [evidenceItems, targetJob]
+      properties:
+        evidenceItems:
+          type: array
+          items: { $ref: '#/components/schemas/EvidenceItemInput' }
+        targetJob:
+          type: object
+          properties:
+            title: { type: string }
+            company: { type: string, nullable: true }
+            parsedRequirements:
+              type: array
+              items: { type: string }
+
+    DraftResumeResponse:
+      type: object
+      properties:
+        generationMode: { type: string, enum: [llm, template] }
+        content:
+          type: object
+          description: Structured resume content (sections of evidence-backed bullet points)
